@@ -16,8 +16,15 @@ const fetchAPI = async (collection, options = {}) => {
     });
 
     if (!response.ok) {
-      const err = await response.json();
-      throw new Error(err.error || 'API Error');
+      const text = await response.text();
+      let errMessage = `API Error (${response.status})`;
+      try {
+        const err = JSON.parse(text);
+        if (err?.error) errMessage = err.error;
+      } catch {
+        if (text) errMessage = text.slice(0, 200);
+      }
+      throw new Error(errMessage);
     }
 
     return await response.json();
