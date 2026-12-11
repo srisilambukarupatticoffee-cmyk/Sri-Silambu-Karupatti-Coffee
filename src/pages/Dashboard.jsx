@@ -11,7 +11,7 @@ import {
 } from 'react-icons/lu';
 import './Pages.css';
 
-const COLORS = ['#6366f1', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4'];
+const COLORS = ['#582c5a', '#eaa221', '#7a3e7d', '#94a3b8', '#10b981', '#ef4444', '#b67bd4'];
 
 export default function Dashboard() {
   const { t } = useTranslation();
@@ -389,7 +389,7 @@ export default function Dashboard() {
       value: `₹${(period === 'all' ? sumTotal(sales) : (period === 'today' ? data.todayRevenue : data.monthRevenue)).toLocaleString()}`,
       sub: `${period === 'all' ? sales.length : (period === 'today' ? data.todaySalesCount : data.monthSalesCount)} ${t('dashboard.orders')}`,
       icon: <LuShoppingCart />,
-      color: '#6366f1',
+      color: '#582c5a',
     },
     {
       label: t('common.expenses'),
@@ -408,14 +408,14 @@ export default function Dashboard() {
       value: `₹${(period === 'all' ? sumTotal(tokens) : (period === 'today' ? data.todayTokenRevenue : data.monthTokenRevenue)).toLocaleString()}`,
       sub: `${period === 'all' ? tokens.reduce((s,tk) => s+(tk.qty||1), 0) : (period === 'today' ? data.todayTokenCount : data.monthTokenCount)} ${t('dashboard.tokens')}`,
       icon: <LuTicket />,
-      color: '#f59e0b',
+      color: '#eaa221',
     },
     {
       label: t('dashboard.inventory_items'),
       value: data.totalItems,
       sub: t('dashboard.total_products'),
       icon: <LuPackage />,
-      color: '#8b5cf6',
+      color: '#7a3e7d',
     },
     {
       label: t('dashboard.high_stock'),
@@ -429,7 +429,7 @@ export default function Dashboard() {
       value: data.lowStock,
       sub: t('dashboard.items_below_10'),
       icon: <LuTriangleAlert />,
-      color: '#f59e0b',
+      color: '#eaa221',
     },
   ];
 
@@ -493,7 +493,7 @@ export default function Dashboard() {
                     color: 'var(--text-primary)'
                   }}
                 />
-                <Line type="monotone" dataKey="total" stroke="#6366f1" strokeWidth={2.5} dot={{ r: 4 }} />
+                <Line type="monotone" dataKey="total" stroke="#582c5a" strokeWidth={2.5} dot={{ r: 4, fill: '#eaa221' }} />
               </LineChart>
             </ResponsiveContainer>
           ) : (
@@ -554,7 +554,7 @@ export default function Dashboard() {
                     color: 'var(--text-primary)'
                   }}
                 />
-                <Bar dataKey="qty" fill="#6366f1" radius={[0, 6, 6, 0]} />
+                <Bar dataKey="qty" fill="#eaa221" radius={[0, 6, 6, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : (

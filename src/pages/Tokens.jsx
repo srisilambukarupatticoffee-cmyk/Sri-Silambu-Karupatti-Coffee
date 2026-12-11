@@ -205,8 +205,8 @@ export default function Tokens() {
         </div>
 
         <div className="kpi-grid">
-          <div className="kpi-card" style={{ '--kpi-color': '#6366f1' }}>
-            <div className="kpi-icon" style={{ background: '#6366f118', color: '#6366f1' }}>
+          <div className="kpi-card" style={{ '--kpi-color': '#582c5a' }}>
+            <div className="kpi-icon" style={{ background: 'rgba(88, 44, 90, 0.12)', color: '#582c5a' }}>
               <LuTicket />
             </div>
             <div className="kpi-body">
