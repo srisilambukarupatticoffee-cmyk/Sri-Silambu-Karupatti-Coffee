@@ -1,11 +1,13 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../utils/db';
+import { usePopup } from '../contexts/PopupContext';
 import { LuSearch, LuCalendar, LuPrinter, LuTrash2, LuChevronRight, LuChevronLeft, LuFilter, LuX } from 'react-icons/lu';
 import './Pages.css';
 
 export default function Sales() {
   const { t } = useTranslation();
+  const { showConfirm } = usePopup();
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -107,7 +109,13 @@ export default function Sales() {
   };
 
   const handleDelete = async (id) => {
-    if (!confirm(t('sales.confirm_delete'))) return;
+    const confirmed = await showConfirm({
+      title: t('common.delete') || 'Delete Sale',
+      message: t('sales.confirm_delete'),
+      variant: 'danger',
+      confirmText: t('common.delete') || 'Delete',
+    });
+    if (!confirmed) return;
     await db.remove('sales', id);
     loadSales();
   };

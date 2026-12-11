@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { PopupProvider } from './contexts/PopupContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { seedData } from './utils/db';
 import Layout from './components/Layout/Layout';
@@ -41,9 +42,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <ThemeProvider>
-        <AuthProvider>
-          <AppRoutes />
-        </AuthProvider>
+        <PopupProvider>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </PopupProvider>
       </ThemeProvider>
     </BrowserRouter>
   );

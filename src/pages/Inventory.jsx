@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db, CATEGORIES, UNITS } from '../utils/db';
 import { useAuth } from '../contexts/AuthContext';
+import { usePopup } from '../contexts/PopupContext';
 import { LuPlus, LuSearch, LuPencil, LuTrash2, LuPackagePlus, LuPackageMinus, LuTriangleAlert } from 'react-icons/lu';
 import { v4 as uuid } from 'uuid';
 import './Pages.css';
@@ -11,6 +12,7 @@ const emptyProduct = { name: '', category: 'Biscuits', unit: 'packets', costPric
 export default function Inventory() {
   const { t } = useTranslation();
   const { isAdmin } = useAuth();
+  const { showConfirm } = usePopup();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -64,7 +66,13 @@ export default function Inventory() {
   };
 
   const handleDelete = async (id) => {
-    if (confirm(t('inventory.confirm_delete'))) {
+    const confirmed = await showConfirm({
+      title: t('common.delete') || 'Delete Product',
+      message: t('inventory.confirm_delete'),
+      variant: 'danger',
+      confirmText: t('common.delete') || 'Delete',
+    });
+    if (confirmed) {
       await db.remove('products', id);
       await loadProducts();
     }

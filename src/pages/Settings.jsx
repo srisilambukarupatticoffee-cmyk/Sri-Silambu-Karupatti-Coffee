@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../utils/db';
+import { usePopup } from '../contexts/PopupContext';
 import { LuSave, LuPrinter, LuSettings2, LuDatabase, LuLanguages } from 'react-icons/lu';
 import { SEED_PRODUCTS } from '../data/inventory_seeds';
 import './Pages.css';
 
 export default function Settings() {
   const { t, i18n } = useTranslation();
+  const { showAlert, showConfirm } = usePopup();
   const [settings, setSettings] = useState({
     shopName: 'Sri Silambu Karupatti Coffee',
     address: 'No: 15, Puthupalayam, Bengaluru Main Road, Chengam, Tiruvannamalai - 606709\n📞 97866 98585, +91 99941 15599',
@@ -62,21 +64,41 @@ export default function Settings() {
   };
 
   const handleMigrate = async () => {
-    if (!confirm(t('common.confirm_migrate') || 'This will copy all your local products and data to MongoDB. Continue?')) return;
+    const confirmed = await showConfirm({
+      title: 'Cloud Migration',
+      message: 'This will copy all your local products and data to MongoDB. Continue?',
+      variant: 'warning',
+      confirmText: 'Migrate',
+    });
+    if (!confirmed) return;
     setMigrating(true);
     try {
       await db.migrateFromLocalStorage();
-      alert(t('common.migrate_success') || 'Migration successful! Your data is now in the cloud.');
+      await showAlert({
+        title: 'Migration Successful',
+        message: 'Migration successful! Your data is now in the cloud.',
+        variant: 'success',
+      });
       window.location.reload();
     } catch (err) {
-      alert(`Migration failed: ${err.message}`);
+      await showAlert({
+        title: 'Migration Failed',
+        message: `Migration failed: ${err.message}`,
+        variant: 'danger',
+      });
     } finally {
       setMigrating(false);
     }
   };
 
   const handleSeedProducts = async () => {
-    if (!confirm(t('common.confirm_seed', { count: SEED_PRODUCTS.length }) || `This will add ${SEED_PRODUCTS.length} products to your inventory. Existing products with the same names may be duplicated. Continue?`)) return;
+    const confirmed = await showConfirm({
+      title: 'Seed Products',
+      message: `This will add ${SEED_PRODUCTS.length} products to your inventory. Existing products with the same names may be duplicated. Continue?`,
+      variant: 'warning',
+      confirmText: 'Seed Products',
+    });
+    if (!confirmed) return;
     setMigrating(true);
     try {
       for (const product of SEED_PRODUCTS) {
@@ -86,10 +108,18 @@ export default function Settings() {
           createdAt: new Date().toISOString()
         });
       }
-      alert(t('common.seed_success') || 'Product list seeded successfully!');
+      await showAlert({
+        title: 'Seeding Successful',
+        message: 'Product list seeded successfully!',
+        variant: 'success',
+      });
       window.location.reload();
     } catch (err) {
-      alert(`Seeding failed: ${err.message}`);
+      await showAlert({
+        title: 'Seeding Failed',
+        message: `Seeding failed: ${err.message}`,
+        variant: 'danger',
+      });
     } finally {
       setMigrating(false);
     }

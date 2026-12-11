@@ -4,6 +4,7 @@ import { db, EXPENSE_CATEGORIES } from '../utils/db';
 import { v4 as uuid } from 'uuid';
 import { LuPlus, LuPencil, LuTrash2, LuCalendar, LuFilter } from 'react-icons/lu';
 import { useAuth } from '../contexts/AuthContext';
+import { usePopup } from '../contexts/PopupContext';
 import './Pages.css';
 
 const emptyExpense = { name: '', amount: '', category: 'Purchase', date: new Date().toISOString().split('T')[0] };
@@ -11,6 +12,7 @@ const emptyExpense = { name: '', amount: '', category: 'Purchase', date: new Dat
 export default function Expenses() {
   const { t } = useTranslation();
   const { isAdmin } = useAuth();
+  const { showConfirm } = usePopup();
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(false);
@@ -58,7 +60,13 @@ export default function Expenses() {
   };
 
   const handleDelete = async (id) => {
-    if (confirm(t('expenses.confirm_delete'))) {
+    const confirmed = await showConfirm({
+      title: t('common.delete') || 'Delete Expense',
+      message: t('expenses.confirm_delete'),
+      variant: 'danger',
+      confirmText: t('common.delete') || 'Delete',
+    });
+    if (confirmed) {
       setLoading(true);
       await db.remove('expenses', id);
       await loadExpenses();
