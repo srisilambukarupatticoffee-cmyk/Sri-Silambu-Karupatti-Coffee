@@ -1,13 +1,16 @@
 import { useState, useMemo, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { db } from '../utils/db';
+import { usePopup } from '../contexts/PopupContext';
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from 'recharts';
 import { 
   LuTrendingUp, LuTrendingDown, LuShoppingCart, LuTicket, 
-  LuWallet, LuPackage, LuCheck, LuTriangleAlert, LuTrash2, LuPrinter
+  LuWallet, LuPackage, LuCheck, LuTriangleAlert, LuTrash2, LuPrinter,
+  LuRefreshCw, LuChartBar, LuArrowUpRight, LuX
 } from 'react-icons/lu';
 import './Pages.css';
 
@@ -15,8 +18,13 @@ const COLORS = ['#582c5a', '#eaa221', '#7a3e7d', '#94a3b8', '#10b981', '#ef4444'
 
 export default function Dashboard() {
   const { t } = useTranslation();
-  const [period, setPeriod] = useState('month'); 
-  const [showWipeModal, setShowWipeModal] = useState(false);
+  const navigate = useNavigate();
+  const { showConfirm, showAlert } = usePopup();
+  const [period, setPeriod] = useState('month');
+  const [trendType, setTrendType] = useState('line');
+  const [trendMetric, setTrendMetric] = useState('total');
+  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [stockPanel, setStockPanel] = useState(null); // null | 'all' | 'high' | 'low'
   const [loading, setLoading] = useState(true);
   
   const [sales, setSales] = useState([]);
@@ -93,17 +101,26 @@ export default function Dashboard() {
     const categoryData = Object.entries(categorySales).map(([name, value]) => ({ name, value }));
 
     const dailySales = {};
-    monthSales.forEach(s => {
-      const day = s.date?.split('T')[0]?.split('-')[2];
-      if (day) dailySales[day] = (dailySales[day] || 0) + (s.total || 0);
+    const trendSource = period === 'all' ? sales : monthSales;
+    trendSource.forEach(s => {
+      const dateKey = s.date?.split('T')[0];
+      if (!dateKey) return;
+      if (!dailySales[dateKey]) dailySales[dateKey] = { dateKey, total: 0, orders: 0 };
+      dailySales[dateKey].total += (s.total || 0);
+      dailySales[dateKey].orders += 1;
     });
-    const dailyData = Object.entries(dailySales)
-      .map(([day, total]) => ({ day: `${t('dashboard.today')} ${parseInt(day)}`, total }))
-      .sort((a, b) => parseInt(a.day.split(' ')[1]) - parseInt(b.day.split(' ')[1]));
+    const dailyData = Object.values(dailySales)
+      .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
+      .map(d => ({
+        day: d.dateKey.slice(5), // MM-DD
+        total: d.total,
+        orders: d.orders,
+      }));
 
     const productSales = {};
     currentSales.forEach(s => {
       (s.items || []).forEach(item => {
+        if (selectedCategory && (item.category || 'Other') !== selectedCategory) return;
         productSales[item.name] = (productSales[item.name] || 0) + item.qty;
       });
     });
@@ -111,6 +128,18 @@ export default function Dashboard() {
       .map(([name, qty]) => ({ name, qty }))
       .sort((a, b) => b.qty - a.qty)
       .slice(0, 5);
+
+    const paymentModes = {};
+    currentSales.forEach(s => {
+      const mode = s.paymentMode || 'Cash';
+      paymentModes[mode] = (paymentModes[mode] || 0) + (s.total || 0);
+    });
+    const paymentTotal = Object.values(paymentModes).reduce((a, b) => a + b, 0) || 1;
+    const paymentBreakdown = Object.entries(paymentModes).map(([mode, amount]) => ({
+      mode,
+      amount,
+      pct: Math.round((amount / paymentTotal) * 100),
+    }));
 
     const currentTokens = period === 'all' ? tokens : (period === 'today' ? todayTokens : monthTokens);
     const tokenByCategory = {};
@@ -134,10 +163,10 @@ export default function Dashboard() {
       todaySalesCount: todaySales.length,
       monthSalesCount: monthSales.length,
       totalItems, highStock, lowStock,
-      categoryData, dailyData, topProducts, tokenData,
+      categoryData, dailyData, topProducts, tokenData, paymentBreakdown,
       todaySales, todayTokens
     };
-  }, [period, sales, expenses, tokens, products, t]);
+  }, [period, sales, expenses, tokens, products, selectedCategory]);
 
   const data = dashboardStats;
 
@@ -373,35 +402,80 @@ export default function Dashboard() {
   };
 
   const handleWipeData = async () => {
+    const confirmed = await showConfirm({
+      title: t('dashboard.wipe_confirm_title'),
+      message: t('dashboard.wipe_confirm_subtitle'),
+      variant: 'danger',
+      confirmText: t('dashboard.wipe_all_records'),
+      cancelText: t('common.cancel'),
+    });
+    if (!confirmed) return;
     setLoading(true);
-    await db.clearTransactions();
-    setShowWipeModal(false);
-    await loadAllData();
+    try {
+      await db.clearTransactions();
+      await loadAllData();
+      await showAlert({
+        title: 'Records Cleared',
+        message: 'All sales, tokens, and expense records have been cleared.',
+        variant: 'success',
+      });
+    } catch (err) {
+      await showAlert({
+        title: 'Wipe Failed',
+        message: err.message,
+        variant: 'danger',
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const sumTotal = (arr) => arr.reduce((s, i) => s + (i.total || 0), 0);
   const sumAmount = (arr) => arr.reduce((s, i) => s + (i.amount || 0), 0);
   const sumCost = (arr) => arr.reduce((s, i) => s + (i.totalCost || 0), 0);
 
+  const currentRevenue = period === 'all' ? sumTotal(sales) : (period === 'today' ? data.todayRevenue : data.monthRevenue);
+  const currentExpenses = period === 'all' ? sumAmount(expenses) : (period === 'today' ? data.todayExpenseTotal : data.monthExpenseTotal);
+  const currentProfit = period === 'all'
+    ? (sumTotal(sales) - sumAmount(expenses) - sumCost(sales))
+    : (period === 'today' ? data.todayProfit : data.monthProfit);
+
+  const stockPanelItems = useMemo(() => {
+    if (!stockPanel) return [];
+    if (stockPanel === 'low') return products.filter(p => p.stock <= 10).sort((a, b) => a.stock - b.stock);
+    if (stockPanel === 'high') return products.filter(p => p.stock > 30).sort((a, b) => b.stock - a.stock);
+    return [...products].sort((a, b) => a.stock - b.stock);
+  }, [stockPanel, products]);
+
   const kpis = [
     {
       label: t('dashboard.today_sales'),
-      value: `₹${(period === 'all' ? sumTotal(sales) : (period === 'today' ? data.todayRevenue : data.monthRevenue)).toLocaleString()}`,
+      value: `₹${currentRevenue.toLocaleString()}`,
       sub: `${period === 'all' ? sales.length : (period === 'today' ? data.todaySalesCount : data.monthSalesCount)} ${t('dashboard.orders')}`,
       icon: <LuShoppingCart />,
       color: '#582c5a',
+      onClick: () => navigate('/sales'),
+      hint: 'View Sales',
     },
     {
       label: t('common.expenses'),
-      value: `₹${(period === 'all' ? sumAmount(expenses) : (period === 'today' ? data.todayExpenseTotal : data.monthExpenseTotal)).toLocaleString()}`,
+      value: `₹${currentExpenses.toLocaleString()}`,
       icon: <LuWallet />,
       color: '#ef4444',
+      onClick: () => navigate('/expenses'),
+      hint: 'View Expenses',
     },
     {
       label: t('dashboard.net_profit'),
-      value: `₹${(period === 'all' ? (sumTotal(sales) - sumAmount(expenses) - sumCost(sales)) : (period === 'today' ? data.todayProfit : data.monthProfit)).toLocaleString()}`,
-      icon: (period === 'today' ? data.todayProfit : data.monthProfit) >= 0 ? <LuTrendingUp /> : <LuTrendingDown />,
-      color: (period === 'today' ? data.todayProfit : data.monthProfit) >= 0 ? '#10b981' : '#ef4444',
+      value: `₹${currentProfit.toLocaleString()}`,
+      icon: currentProfit >= 0 ? <LuTrendingUp /> : <LuTrendingDown />,
+      color: currentProfit >= 0 ? '#10b981' : '#ef4444',
+      onClick: () => showAlert({
+        title: t('dashboard.net_profit'),
+        message: `Revenue: ₹${currentRevenue.toLocaleString()} • Expenses: ₹${currentExpenses.toLocaleString()} • Net: ₹${currentProfit.toLocaleString()}`,
+        variant: currentProfit >= 0 ? 'success' : 'warning',
+      }),
+      hint: 'Breakdown',
     },
     {
       label: t('dashboard.token_revenue'),
@@ -409,6 +483,8 @@ export default function Dashboard() {
       sub: `${period === 'all' ? tokens.reduce((s,tk) => s+(tk.qty||1), 0) : (period === 'today' ? data.todayTokenCount : data.monthTokenCount)} ${t('dashboard.tokens')}`,
       icon: <LuTicket />,
       color: '#eaa221',
+      onClick: () => navigate('/tokens'),
+      hint: 'Open Tokens',
     },
     {
       label: t('dashboard.inventory_items'),
@@ -416,6 +492,9 @@ export default function Dashboard() {
       sub: t('dashboard.total_products'),
       icon: <LuPackage />,
       color: '#7a3e7d',
+      active: stockPanel === 'all',
+      onClick: () => setStockPanel(prev => prev === 'all' ? null : 'all'),
+      hint: stockPanel === 'all' ? 'Hide List' : 'Inspect',
     },
     {
       label: t('dashboard.high_stock'),
@@ -423,6 +502,9 @@ export default function Dashboard() {
       sub: t('dashboard.items_above_30'),
       icon: <LuCheck />,
       color: '#10b981',
+      active: stockPanel === 'high',
+      onClick: () => setStockPanel(prev => prev === 'high' ? null : 'high'),
+      hint: stockPanel === 'high' ? 'Hide List' : 'Inspect',
     },
     {
       label: t('dashboard.low_stock'),
@@ -430,6 +512,9 @@ export default function Dashboard() {
       sub: t('dashboard.items_below_10'),
       icon: <LuTriangleAlert />,
       color: '#eaa221',
+      active: stockPanel === 'low',
+      onClick: () => setStockPanel(prev => prev === 'low' ? null : 'low'),
+      hint: stockPanel === 'low' ? 'Hide List' : 'Inspect',
     },
   ];
 
@@ -443,14 +528,17 @@ export default function Dashboard() {
             <p className="page-subtitle">{t('dashboard.subtitle')}</p>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div className="dashboard-header-actions">
+          <button className="btn btn-ghost" onClick={loadAllData} disabled={loading} title="Refresh live data">
+            <LuRefreshCw className={loading ? 'spin-icon' : ''} />
+          </button>
           <button className="btn btn-primary" onClick={handlePrintDaySummary}>
             <LuPrinter /> {t('dashboard.day_close')}
           </button>
           <button className="btn btn-outline" onClick={handlePrintMonthSummary}>
             <LuPrinter /> {t('dashboard.month_summary')}
           </button>
-          <button className="btn btn-danger" onClick={() => setShowWipeModal(true)}>
+          <button className="btn btn-danger" onClick={handleWipeData}>
             <LuTrash2 /> {t('dashboard.wipe_transactions')}
           </button>
           <div className="period-toggle">
@@ -463,7 +551,13 @@ export default function Dashboard() {
 
       <div className="kpi-grid">
         {kpis.map((kpi, i) => (
-          <div key={i} className="kpi-card" style={{ '--kpi-color': kpi.color }}>
+          <button
+            type="button"
+            key={i}
+            onClick={kpi.onClick}
+            className={`kpi-card kpi-card--interactive ${kpi.active ? 'kpi-card--active' : ''}`}
+            style={{ '--kpi-color': kpi.color }}
+          >
             <div className="kpi-icon" style={{ background: kpi.color + '18', color: kpi.color }}>
               {kpi.icon}
             </div>
@@ -472,29 +566,142 @@ export default function Dashboard() {
               <span className="kpi-value">{kpi.value}</span>
               {kpi.sub && <span className="kpi-sub">{kpi.sub}</span>}
             </div>
-          </div>
+            <span className="kpi-hint">
+              {kpi.hint} <LuArrowUpRight size={13} />
+            </span>
+          </button>
         ))}
       </div>
 
+      {stockPanel && (
+        <div className="chart-card dashboard-drilldown">
+          <div className="dashboard-card-header">
+            <h3 className="chart-title" style={{ margin: 0 }}>
+              {stockPanel === 'low' ? t('dashboard.low_stock') : stockPanel === 'high' ? t('dashboard.high_stock') : t('dashboard.inventory_items')} ({stockPanelItems.length})
+            </h3>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button className="btn btn-sm btn-primary" onClick={() => navigate('/inventory')}>
+                Open Inventory <LuArrowUpRight size={14} />
+              </button>
+              <button className="btn btn-sm btn-ghost" onClick={() => setStockPanel(null)} aria-label="Close stock panel">
+                <LuX size={16} />
+              </button>
+            </div>
+          </div>
+          {stockPanelItems.length > 0 ? (
+            <div className="stock-chips-grid">
+              {stockPanelItems.slice(0, 18).map(item => (
+                <button
+                  type="button"
+                  key={item.id}
+                  className={`stock-chip ${item.stock <= 10 ? 'stock-chip--low' : ''}`}
+                  onClick={() => navigate('/inventory')}
+                >
+                  <span className="stock-chip-name">{item.name}</span>
+                  <span className="stock-chip-qty">{item.stock} {item.unit}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="chart-empty">{t('dashboard.no_data')}</div>
+          )}
+        </div>
+      )}
+
+      {data.paymentBreakdown.length > 0 && (
+        <div className="payment-strip">
+          {data.paymentBreakdown.map((pm, idx) => (
+            <button
+              type="button"
+              key={pm.mode}
+              className="payment-pill"
+              onClick={() => navigate('/sales')}
+            >
+              <span className="payment-pill-dot" style={{ background: COLORS[idx % COLORS.length] }} />
+              <span className="payment-pill-mode">{pm.mode}</span>
+              <strong className="payment-pill-val">₹{pm.amount.toLocaleString()}</strong>
+              <span className="payment-pill-pct">{pm.pct}%</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="charts-grid">
         <div className="chart-card span-2">
-          <h3 className="chart-title">{t('dashboard.monthly_sales_trend')}</h3>
+          <div className="dashboard-card-header">
+            <h3 className="chart-title" style={{ margin: 0 }}>{t('dashboard.monthly_sales_trend')}</h3>
+            <div className="dashboard-chart-controls">
+              <div className="mini-toggle">
+                <button
+                  type="button"
+                  className={trendMetric === 'total' ? 'active' : ''}
+                  onClick={() => setTrendMetric('total')}
+                >
+                  ₹ Sales
+                </button>
+                <button
+                  type="button"
+                  className={trendMetric === 'orders' ? 'active' : ''}
+                  onClick={() => setTrendMetric('orders')}
+                >
+                  # Orders
+                </button>
+              </div>
+              <div className="mini-toggle">
+                <button
+                  type="button"
+                  className={trendType === 'line' ? 'active' : ''}
+                  onClick={() => setTrendType('line')}
+                  title="Line chart"
+                >
+                  <LuTrendingUp size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={trendType === 'bar' ? 'active' : ''}
+                  onClick={() => setTrendType('bar')}
+                  title="Bar chart"
+                >
+                  <LuChartBar size={15} />
+                </button>
+              </div>
+            </div>
+          </div>
           {data.dailyData.length > 0 ? (
             <ResponsiveContainer width="100%" height={280}>
-              <LineChart data={data.dailyData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="day" stroke="var(--text-tertiary)" fontSize={12} />
-                <YAxis stroke="var(--text-tertiary)" fontSize={12} />
-                <Tooltip
-                  contentStyle={{
-                    background: 'var(--bg-secondary)',
-                    border: '1px solid var(--border)',
-                    borderRadius: '10px',
-                    color: 'var(--text-primary)'
-                  }}
-                />
-                <Line type="monotone" dataKey="total" stroke="#582c5a" strokeWidth={2.5} dot={{ r: 4, fill: '#eaa221' }} />
-              </LineChart>
+              {trendType === 'line' ? (
+                <LineChart data={data.dailyData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="day" stroke="var(--text-tertiary)" fontSize={12} />
+                  <YAxis stroke="var(--text-tertiary)" fontSize={12} />
+                  <Tooltip
+                    contentStyle={{
+                      background: 'var(--bg-secondary)',
+                      border: '1px solid var(--border)',
+                      borderRadius: '10px',
+                      color: 'var(--text-primary)'
+                    }}
+                    formatter={(val) => trendMetric === 'total' ? [`₹${val.toLocaleString()}`, 'Sales'] : [val, 'Orders']}
+                  />
+                  <Line type="monotone" dataKey={trendMetric} stroke="#582c5a" strokeWidth={2.5} dot={{ r: 4, fill: '#eaa221' }} activeDot={{ r: 6, fill: '#eaa221' }} />
+                </LineChart>
+              ) : (
+                <BarChart data={data.dailyData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="day" stroke="var(--text-tertiary)" fontSize={12} />
+                  <YAxis stroke="var(--text-tertiary)" fontSize={12} />
+                  <Tooltip
+                    contentStyle={{
+                      background: 'var(--bg-secondary)',
+                      border: '1px solid var(--border)',
+                      borderRadius: '10px',
+                      color: 'var(--text-primary)'
+                    }}
+                    formatter={(val) => trendMetric === 'total' ? [`₹${val.toLocaleString()}`, 'Sales'] : [val, 'Orders']}
+                  />
+                  <Bar dataKey={trendMetric} fill="#582c5a" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              )}
             </ResponsiveContainer>
           ) : (
             <div className="chart-empty">{t('dashboard.no_data')}</div>
@@ -502,7 +709,18 @@ export default function Dashboard() {
         </div>
 
         <div className="chart-card">
-          <h3 className="chart-title">{t('dashboard.sales_by_category')}</h3>
+          <div className="dashboard-card-header">
+            <h3 className="chart-title" style={{ margin: 0 }}>{t('dashboard.sales_by_category')}</h3>
+            {selectedCategory && (
+              <button
+                type="button"
+                className="filter-clear-chip"
+                onClick={() => setSelectedCategory(null)}
+              >
+                {selectedCategory} <LuX size={13} />
+              </button>
+            )}
+          </div>
           {data.categoryData.length > 0 ? (
             <ResponsiveContainer width="100%" height={280}>
               <PieChart>
@@ -514,9 +732,15 @@ export default function Dashboard() {
                   outerRadius={90}
                   paddingAngle={4}
                   dataKey="value"
+                  onClick={(entry) => setSelectedCategory(prev => prev === entry.name ? null : entry.name)}
+                  style={{ cursor: 'pointer' }}
                 >
-                  {data.categoryData.map((_, idx) => (
-                    <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
+                  {data.categoryData.map((entry, idx) => (
+                    <Cell
+                      key={idx}
+                      fill={COLORS[idx % COLORS.length]}
+                      opacity={selectedCategory && selectedCategory !== entry.name ? 0.35 : 1}
+                    />
                   ))}
                 </Pie>
                 <Tooltip
@@ -539,13 +763,26 @@ export default function Dashboard() {
 
       <div className="charts-grid">
         <div className="chart-card">
-          <h3 className="chart-title">{t('dashboard.top_products')}</h3>
+          <div className="dashboard-card-header">
+            <h3 className="chart-title" style={{ margin: 0 }}>
+              {t('dashboard.top_products')} {selectedCategory ? `— ${selectedCategory}` : ''}
+            </h3>
+            {selectedCategory && (
+              <button
+                type="button"
+                className="filter-clear-chip"
+                onClick={() => setSelectedCategory(null)}
+              >
+                Clear <LuX size={13} />
+              </button>
+            )}
+          </div>
           {data.topProducts.length > 0 ? (
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={data.topProducts} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis type="number" stroke="var(--text-tertiary)" fontSize={12} />
-                <YAxis dataKey="name" type="category" width={100} stroke="var(--text-tertiary)" fontSize={11} />
+                <YAxis dataKey="name" type="category" width={110} stroke="var(--text-tertiary)" fontSize={11} />
                 <Tooltip
                   contentStyle={{
                     background: 'var(--bg-secondary)',
@@ -567,12 +804,18 @@ export default function Dashboard() {
           {data.tokenData.length > 0 ? (
             <div className="token-summary-grid">
               {data.tokenData.map((tk, i) => (
-                <div key={i} className="token-summary-card" style={{ '--tk-color': COLORS[i % COLORS.length] }}>
+                <button
+                  type="button"
+                  key={i}
+                  onClick={() => navigate('/tokens')}
+                  className="token-summary-card token-summary-card--interactive"
+                  style={{ '--tk-color': COLORS[i % COLORS.length] }}
+                >
                   <div className="token-summary-icon">🎟️</div>
                   <div className="token-summary-name">{tk.name}</div>
                   <div className="token-summary-count">{tk.count} {t('dashboard.tokens')}</div>
                   <div className="token-summary-rev">₹{tk.revenue.toLocaleString()}</div>
-                </div>
+                </button>
               ))}
             </div>
           ) : (
@@ -580,24 +823,6 @@ export default function Dashboard() {
           )}
         </div>
       </div>
-
-      {showWipeModal && (
-        <div className="modal-overlay" onClick={() => setShowWipeModal(false)}>
-          <div className="modal modal-sm" onClick={e => e.stopPropagation()}>
-            <div className="modal-header" style={{ textAlign: 'center', display: 'block' }}>
-              <div style={{ fontSize: '40px', color: '#ef4444', marginBottom: '10px' }}><LuTriangleAlert /></div>
-              <h2 className="modal-title">{t('dashboard.wipe_confirm_title')}</h2>
-              <p className="modal-subtitle">{t('dashboard.wipe_confirm_subtitle')}</p>
-            </div>
-            <div className="modal-actions" style={{ justifyContent: 'center', marginTop: '20px' }}>
-              <button className="btn btn-ghost" onClick={() => setShowWipeModal(false)}>{t('common.cancel')}</button>
-              <button className="btn btn-danger" onClick={handleWipeData}>
-                <LuTrash2 /> {t('dashboard.wipe_all_records')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
