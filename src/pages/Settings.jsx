@@ -69,7 +69,7 @@ export default function Settings() {
       alert(t('common.migrate_success') || 'Migration successful! Your data is now in the cloud.');
       window.location.reload();
     } catch (err) {
-      alert(t('common.migrate_failed') || 'Migration failed: ' + err.message);
+      alert(`Migration failed: ${err.message}`);
     } finally {
       setMigrating(false);
     }
@@ -89,7 +89,7 @@ export default function Settings() {
       alert(t('common.seed_success') || 'Product list seeded successfully!');
       window.location.reload();
     } catch (err) {
-      alert(t('common.seed_failed') || 'Seeding failed: ' + err.message);
+      alert(`Seeding failed: ${err.message}`);
     } finally {
       setMigrating(false);
     }
